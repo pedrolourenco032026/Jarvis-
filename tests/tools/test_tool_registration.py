@@ -53,6 +53,8 @@ EXPECTED_TOOLS = {
     "memory_manage",
     # user_profile_manage.py
     "user_profile_manage",
+    # life_manage.py
+    "life_manage",
     # skill_manage.py
     "skill_manage",
     # apply_patch.py

@@ -32,6 +32,7 @@ _BUILTIN_TOOL_MODULES = (
     "shell_exec",
     "memory_manage",
     "user_profile_manage",
+    "life_manage",
     "skill_manage",
     "file_write",
     "apply_patch",

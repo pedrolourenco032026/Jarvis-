@@ -74,6 +74,7 @@ from the [latest release](https://github.com/open-jarvis/OpenJarvis/releases/lat
 | `code-assistant` | Agent with code execution, file I/O, and shell access |
 | `scheduled-monitor` | Stateful agent on a schedule with memory |
 | `chat-simple` | Lightweight conversation, no tools |
+| `life-os` | Personal chief of staff: goals, tasks, habits, life admin, daily plans and weekly reviews ([guide](docs/user-guide/life-os.md)) |
 
 Example:
 

@@ -1,0 +1,55 @@
+# Life OS — personal chief of staff for goals, tasks, habits and life admin
+# Install:  jarvis life setup && jarvis init --preset life-os --force
+#
+# Requirements:
+#   - ANTHROPIC_API_KEY in your environment (cloud engine, Claude)
+#     To stay fully local instead, swap the [engine]/[intelligence] blocks for
+#     the commented Ollama ones below (a 14B+ tool-calling model works best).
+#   - Optional: `jarvis connect gdrive` (one OAuth covers Gmail, Calendar and
+#     Google Tasks) so the agent can turn emails and events into tasks.
+#
+# Daily use:
+#   jarvis life                  dashboard (instant, no model call)
+#   jarvis life add Pay rent -d 2027-01-01 -r monthly -a finance -p 2
+#   jarvis life plan             morning plan
+#   jarvis life checkin          evening close-out
+#   jarvis life review           weekly review
+#   jarvis life talk "..."       anything else
+#   jarvis chat                  free conversation with the same persona/tools
+
+[engine]
+default = "cloud"
+
+[intelligence]
+default_model = "claude-sonnet-5-5"
+provider = "anthropic"
+max_tokens = 4096
+
+# Fully local alternative:
+# [engine]
+# default = "ollama"
+# [intelligence]
+# default_model = "qwen3.5:14b"
+# temperature = 0.3
+
+[agent]
+default_agent = "orchestrator"
+max_turns = 15
+tools = "life_manage,think,calculator,web_search,user_profile_manage,memory_manage,digest_collect"
+objective = "Move the user's goals forward and keep life admin on track"
+context_from_memory = false
+
+[tools]
+enabled = ["life_manage", "think", "calculator", "web_search", "user_profile_manage", "memory_manage", "digest_collect"]
+
+[tools.storage]
+default_backend = "sqlite"
+
+# Load SOUL/USER/MEMORY.md from ~/.openjarvis/personas/life-os/ (created by
+# `jarvis life setup`).
+[memory_files]
+persona_name = "life-os"
+
+[system_prompt]
+include_current_time = true
+# timezone = "Europe/Lisbon"     # IANA name; empty uses this machine's zone
