@@ -8,6 +8,7 @@ off to the agent (``jarvis ask`` with the life-os persona and tools).
 from __future__ import annotations
 
 import shutil
+import sys
 from pathlib import Path
 
 import click
@@ -392,7 +393,8 @@ def setup(force: bool) -> None:
         "  2. export ANTHROPIC_API_KEY=...   (or edit the preset for a local model)\n"
         f"  3. edit {dest / 'USER.md'}  (or just tell Jarvis about yourself)\n"
         '  4. jarvis life talk "Here are my goals for 2027: ..."\n'
-        "  5. jarvis life plan   every morning; jarvis life review   every Sunday"
+        "  5. jarvis life plan   every morning; jarvis life review   every Sunday\n"
+        "  6. jarvis life briefing setup   (daily briefing on Telegram)"
     )
 
 
@@ -441,3 +443,195 @@ def _routine(name: str):
 
 for _name in ROUTINE_PROMPTS:
     life.command(_name)(_routine(_name))
+
+
+# ── Telegram morning briefing ────────────────────────────────────────────
+
+# Env vars a cron-run briefing may need; saved to a 0600 env file on setup.
+_CRON_ENV_KEYS = [
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+    "GEMINI_API_KEY",
+    "OPENROUTER_API_KEY",
+    "OLLAMA_HOST",
+    "TAVILY_API_KEY",
+]
+
+
+@life.group("briefing")
+def briefing() -> None:
+    """Daily morning briefing delivered to Telegram."""
+
+
+@briefing.command("setup")
+@click.option("--token", default=None, help="Bot token from @BotFather.")
+@click.option("--chat-id", default=None, help="Skip auto-detection.")
+@click.option(
+    "--time",
+    "at",
+    default="07:30",
+    show_default=True,
+    help="Local time to send, HH:MM.",
+)
+@click.option(
+    "--no-agent", is_flag=True, help="Send the database brief only (no model call)."
+)
+@click.option("--no-schedule", is_flag=True, help="Don't install the cron job.")
+def briefing_setup(token, chat_id, at, no_agent, no_schedule) -> None:
+    """Connect a Telegram bot, send a test message and schedule the briefing."""
+    import os
+    import platform
+
+    from openjarvis.life import briefing as b
+
+    try:
+        hour, minute = b.parse_time(at)
+    except ValueError as exc:
+        _fail(exc)
+    settings = b.BriefingSettings.load()
+    if not token:
+        token = settings.telegram_token or os.environ.get("TELEGRAM_BOT_TOKEN")
+    if not token:
+        _out(
+            "1. In Telegram, message @BotFather, send /newbot, pick a name.\n"
+            "2. Paste the token it gives you below."
+        )
+        token = click.prompt("Bot token", hide_input=True).strip()
+    try:
+        bot = b.get_bot(token)
+    except b.TelegramError as exc:
+        _fail(exc)
+    username = bot.get("username", "")
+    _out(f"Bot OK: @{username}")
+
+    if not chat_id:
+        chats = b.discover_chats(token)
+        if not chats:
+            _out(
+                f"Open https://t.me/{username} in Telegram and press Start "
+                "(or send any message)."
+            )
+            click.prompt("Then press Enter", default="", show_default=False)
+            chats = b.discover_chats(token)
+        if not chats:
+            _fail(
+                b.TelegramError(
+                    "No messages found for the bot yet. Message it, then re-run "
+                    "`jarvis life briefing setup`, or pass --chat-id."
+                )
+            )
+        private = [c for c in chats if c["type"] == "private"] or chats
+        chat_id = private[0]["id"]
+        _out(f"Chat found: {private[0]['name'] or chat_id} ({chat_id})")
+
+    settings.telegram_token = token
+    settings.chat_id = str(chat_id)
+    settings.time = f"{hour:02d}:{minute:02d}"
+    settings.use_agent = not no_agent
+    settings.bot_username = username
+    path = settings.save()
+    _out(f"Saved {path} (private, mode 600)")
+
+    try:
+        b.send_telegram(
+            token,
+            settings.chat_id,
+            f"Jarvis connected. Your briefing arrives daily at {settings.time}.",
+        )
+    except b.TelegramError as exc:
+        _fail(exc)
+    _out("Test message sent — check Telegram.")
+
+    if no_schedule:
+        _out("Not scheduled. Send manually: jarvis life briefing send")
+        return
+    if platform.system() == "Windows":
+        exe = sys.executable
+        _out(
+            "Windows: create the schedule with:\n"
+            f"  schtasks /Create /SC DAILY /ST {settings.time} /TN JarvisBriefing "
+            f'/TR "\\"{exe}\\" -m openjarvis.cli life briefing send"'
+        )
+        return
+    saved = b.write_env_file(_CRON_ENV_KEYS)
+    if saved:
+        _out(
+            f"Saved {', '.join(saved)} for the scheduled run in {b.env_path()} "
+            "(mode 600)"
+        )
+    elif settings.use_agent:
+        _out(
+            "Note: no model API key in your environment; the scheduled run "
+            "will use the basic brief unless a local engine is running."
+        )
+    try:
+        b.install_cron(hour, minute)
+    except (OSError, RuntimeError) as exc:
+        _fail(
+            click.ClickException(
+                f"Could not install cron job ({exc}). Add this line with "
+                f"`crontab -e`:\n{b.cron_line(hour, minute)}"
+            )
+        )
+    _out(
+        f"Scheduled daily at {settings.time} (cron, this machine's local time).\n"
+        f"Log: {b.log_path()}\n"
+        "Try it now: jarvis life briefing send"
+    )
+
+
+@briefing.command("send")
+@click.option("--dry-run", is_flag=True, help="Print instead of sending.")
+@click.option("--no-agent", is_flag=True, help="Skip the model; database brief only.")
+def briefing_send(dry_run: bool, no_agent: bool) -> None:
+    """Build today's briefing and send it to Telegram now."""
+    from datetime import datetime
+
+    from openjarvis.life import briefing as b
+
+    settings = b.BriefingSettings.load()
+    with _store() as s:
+        text, source = b.build_briefing(
+            s, use_agent=settings.use_agent and not no_agent
+        )
+    stamp = datetime.now().isoformat(timespec="seconds")
+    if dry_run:
+        _out(text)
+        _out(f"\n[{stamp}] dry run ({source}), not sent")
+        return
+    try:
+        n = b.send_telegram(settings.telegram_token, settings.chat_id, text)
+    except b.TelegramError as exc:
+        _fail(exc)
+    _out(f"[{stamp}] briefing sent ({source}, {n} message{'s' if n > 1 else ''})")
+
+
+@briefing.command("status")
+def briefing_status() -> None:
+    """Show briefing configuration and schedule."""
+    from openjarvis.life import briefing as b
+
+    s = b.BriefingSettings.load()
+    _out(f"Bot:      {'@' + s.bot_username if s.bot_username else '(not set)'}")
+    _out(f"Token:    {'set' if s.telegram_token else 'missing'}")
+    _out(f"Chat id:  {s.chat_id or 'missing'}")
+    _out(f"Time:     {s.time}")
+    _out(f"Mode:     {'agent' if s.use_agent else 'basic (no model)'}")
+    try:
+        line = b.cron_installed()
+    except OSError:
+        line = None
+    _out(f"Schedule: {'installed' if line else 'not installed'}")
+    _out(f"Log:      {b.log_path()}")
+
+
+@briefing.command("disable")
+def briefing_disable() -> None:
+    """Remove the scheduled briefing (settings are kept)."""
+    from openjarvis.life import briefing as b
+
+    try:
+        removed = b.remove_cron()
+    except (OSError, RuntimeError) as exc:
+        _fail(exc)
+    _out("Schedule removed." if removed else "No schedule was installed.")

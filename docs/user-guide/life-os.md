@@ -33,7 +33,7 @@ actions, sets up recurring admin, and stores durable facts in your profile
 | Anytime | `jarvis life` | Instant dashboard: overdue, today, next 7 days, inbox, goals, stalled goals, habits |
 | Anytime | `jarvis life add Renew passport -d +3w -a admin -p 2` | Capture a task (no model call) |
 | Anytime | `jarvis life done 4 7` | Complete tasks; recurring ones reschedule themselves |
-| Morning | `jarvis life plan` | Agent builds today's top 3 from tasks, goals, email and calendar |
+| Morning | `jarvis life plan` | Agent builds today's top 3 from tasks, goals, email and calendar (or get it on Telegram, below) |
 | Evening | `jarvis life checkin` | Agent closes the day, reschedules leftovers, logs habits |
 | Sunday | `jarvis life review` | Weekly review: progress, inbox zero, stalled goals, next week's top 3 |
 | Anything | `jarvis life talk "..."` / `jarvis chat` | Free conversation with the same persona and tools |
@@ -59,22 +59,49 @@ weekday names (`fri`), `next week`, `eow`, `eom`, `none` (clears).
 **Areas:** health, career, finance, admin, home, relationships, learning, personal.
 **Recurrence:** daily, weekdays, weekly, monthly, yearly, `every N days|weeks|months`.
 
-## Automate it
-
-Run the morning plan on a schedule and push it to your phone:
+## Morning briefing on Telegram
 
 ```bash
-# 1. connect a channel (Telegram, WhatsApp, Slack…), see the Channels guide
-# 2. schedule the routine
-jarvis scheduler create "Run my daily plan routine and send it to me" \
-  --type cron --value "30 7 * * *" \
-  --agent orchestrator \
-  --tools "life_manage,digest_collect,think,channel_send"
-jarvis scheduler start
+jarvis life briefing setup --time 07:30
 ```
 
-Or create the managed agent from the **Life Admin (Chief of Staff)** template
-(`jarvis agents templates`), which runs the same routine daily at 07:30.
+The setup walks you through it:
+
+1. Create a bot: message **@BotFather** in Telegram, send `/newbot`, paste the
+   token when asked (hidden input; or pass `--token`).
+2. Open the link it prints (`t.me/<your_bot>`) and press **Start**, then press
+   Enter. Your chat id is detected automatically.
+3. A test message arrives, and a cron job is installed to send the briefing
+   every day at that time (this machine's local time).
+
+Each morning the agent reads your dashboard, pulls email/calendar if connected,
+captures new commitments as tasks, gives stalled goals a next action, saves a
+daily review and sends you: top 3 for today, overdue items with a decision,
+calendar, upcoming admin deadlines, a habit nudge. If the model is
+unreachable you still get a basic brief built straight from your task database.
+
+| Command | What it does |
+|---|---|
+| `jarvis life briefing send` | Send today's briefing now |
+| `jarvis life briefing send --dry-run` | Print it without sending |
+| `jarvis life briefing status` | Bot, chat, time, schedule, log path |
+| `jarvis life briefing setup --time 06:45` | Change the time (re-run anytime) |
+| `jarvis life briefing setup --no-agent` | Basic brief only, no model call |
+| `jarvis life briefing disable` | Remove the schedule |
+
+Notes:
+
+* The computer must be on at briefing time (cron). For an always-on setup run
+  it on a small server or Raspberry Pi.
+* The bot token is stored in `~/.openjarvis/life_briefing.json` and model API
+  keys from your shell (e.g. `ANTHROPIC_API_KEY`) in
+  `~/.openjarvis/briefing.env`, both readable only by you (mode 600). Nothing
+  secret goes into the crontab. `TELEGRAM_BOT_TOKEN` and
+  `JARVIS_TELEGRAM_CHAT_ID` environment variables override the saved values.
+* Output of each run is appended to `~/.openjarvis/logs/briefing.log`.
+* macOS: if the job never fires, give `cron` Full Disk Access
+  (System Settings → Privacy & Security). Windows: setup prints the
+  `schtasks` command to use instead of cron.
 
 ## How it works
 
